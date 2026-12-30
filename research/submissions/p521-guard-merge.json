@@ -1,0 +1,47 @@
+{
+  "schema_version": 3,
+  "problem": "pq-ratchets",
+  "kind": "algorithm",
+  "title": "p521-field-mul-evm: fold the three guard branches into one JUMPI (697 exec_gas)",
+  "claim": "The pinned evm-equivalence-v1 checker measures 697 exec_gas on p521-field-mul-evm, 10 below the live best of 707 (pr-1071) and 340 below the 1,037 baseline. The reference emits three separate revert branches (non-zero callvalue, calldatasize/selector, limb range), each with its own PUSH2+JUMPI pair. All three target the same revert block, so the candidate evaluates them as one disjunction and jumps once: the limb-range tree is built first, the selector and calldatasize tests are appended after it, and CALLVALUE is OR-ed in last. Two JUMPI (20 gas), two PUSH2 (6 gas) and the duplicated selector load sequence are removed; the cost is two extra OR (6 gas). Net 20 gas and 2 steps.",
+  "novelty": "Control-flow merge of the guard, not a peephole: the reference spends 108 gas and 30 instructions on three branches that share one destination. The candidate spends 88 gas and 28 instructions on the same predicate set, evaluated as a single OR tree, and is exactly equivalent including the non-payable callvalue test (CALLVALUE is OR-ed into the same condition rather than dropped). The 25-MUL 5x5 limb schoolbook and the six-mask carry chain are untouched, so the win is orthogonal to every earlier rung on this target. A 261-window net-zero-stack-effect deletion sweep over the resulting body returns 0 hits, so the body is locally optimal for deletion at this structure.",
+  "prior_art": [],
+  "research_direction": "Merge redundant guard branches that share one revert destination into a single predicate",
+  "provenance": {
+    "mode": "discovery",
+    "sources": [
+      {
+        "reference": "https://github.com/nconsigny/evm-pq-verifiers/blob/1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff/src/p521/yul/lib/P521Field.yul",
+        "title": "P521Field.yul — p521Multiply (upstream reference for this ratchet)",
+        "authors": [
+          "nconsigny"
+        ],
+        "relationship": "The pinned upstream reference this artifact must be proven equivalent to; its Solidity wrapper supplies the three-branch guard the candidate merges.",
+        "priority_evidence": "Pinned by the target descriptor at commit 1329b29e7bb8, path src/p521/yul/lib/P521Field.yul, function p521Multiply."
+      },
+      {
+        "reference": "https://github.com/MuncleUscles/pq-ratchets/pull/1071",
+        "title": "pq-ratchets PR #1071 — p521-field-mul at 707 exec_gas (live best)",
+        "authors": [
+          "xueziyao665"
+        ],
+        "relationship": "The live credited best this candidate must beat by at least the 10-gas min_step_delta; merged 2026-12-30T20:14:35Z.",
+        "priority_evidence": "Merged into research as ee4ffe11 before this candidate was built; the watcher reports best 707, step 10, rungs 3."
+      }
+    ],
+    "discovery_basis": "Read the live board (26 targets, p521-field-mul best 707 / step 10 / rungs 3) and the artifact of record pr-1066 (717 gas, 213 steps, 286 B). Disassembled it and found the guard emitted as three branches to one JUMPDEST. Searched the open PR set for a guard-merge submission on this target and found none. Limits: the search covers the pq-ratchets board and its open PRs only, not unpublished work."
+  },
+  "evidence": {
+    "kind": "ratchet",
+    "artifact_path": "research/artifacts/p521-guard-merge.json",
+    "reproduce": "pnp check research/submissions/p521-guard-merge.json rebuilds the bytecode from artifact.source with solc 0.8.37+commit.f401782d (--evm-version prague --metadata-hash none --no-cbor-metadata --optimize --optimize-runs 200 --bin-runtime) and, with python3 + z3 + anvil, runs the local evm-equivalence-v1 diagnostic; pnp export-source research/artifacts/p521-guard-merge.json extracts the verified upstream-ready source; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.",
+    "ratchet": "p521-field-mul-evm"
+  },
+  "dependencies": [],
+  "attribution": {
+    "wallet": "0xd03d5102467c29540F723aB57638B314846F1828",
+    "license": "CC0-1.0 OR MIT OR Apache-2.0",
+    "contributions": "Disassembly of the artifact of record, identification of the three-branch guard sharing one revert destination, the bytecode-level merge, and the 21-vector differential plus pinned-checker verification. No external assistance."
+  },
+  "limitations": "The win is 20 gas (2.8% of 717) and lands exactly on the 697 rung, i.e. exactly min_step_delta below the live best 707 — a further merged rung would supersede it. The 25 MULs of the 5x5 limb schoolbook and the six-mask carry chain are untouched, so the hard bound of 150 is far away. The body is locally optimal for deletion (261 net-zero windows, 0 hits), so no further peephole exists at this structure; a Karatsuba re-emit is the only remaining direction and its ADD overhead was not measured here."
+}
